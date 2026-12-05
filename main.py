@@ -1,71 +1,50 @@
 #!/usr/bin/env python3
-"""Emit the news-image entry for 4 December 2026.
+"""Deliver the 4 December 2026 news image to the output folder.
 
-The artwork itself is the entry: a single 1024x1024 image summing up the
-world news of Friday, 4 December 2026. This script's only job is to place
-an exact copy of ``entry.png`` into the output directory the harness
-expects, and then prove the copy is byte-for-byte identical to the source
-by comparing SHA-256 digests. If anything differs, it fails loudly instead
-of silently handing over a corrupted file.
+The picture ships beside this script as entry.png. Running the script
+copies those bytes into the directory named by the MAKEFUN_OUTPUT_DIR
+environment variable (falling back to /output) and then proves the copy
+is intact by comparing SHA-256 digests of source and copy.
 """
 
 import hashlib
 import os
-import shutil
 import sys
 from pathlib import Path
 
-SOURCE_NAME = "entry.png"
+PICTURE_NAME = "entry.png"
+FALLBACK_OUTPUT = "/output"
 
 
-def sha256_of(path):
-    """Return the hex SHA-256 digest of the file at *path*."""
-    digest = hashlib.sha256()
+def sha256_hex(path):
+    hasher = hashlib.sha256()
     with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+        for block in iter(lambda: handle.read(65536), b""):
+            hasher.update(block)
+    return hasher.hexdigest()
 
 
 def main():
-    here = Path(__file__).resolve().parent
-    source = here / SOURCE_NAME
-
+    script_dir = Path(__file__).resolve().parent
+    source = script_dir / PICTURE_NAME
     if not source.is_file():
-        print(f"error: source image not found: {source}", file=sys.stderr)
+        print(f"cannot find {source}", file=sys.stderr)
         return 1
 
-    with open(source, "rb") as handle:
-        magic = handle.read(8)
-    if magic != b"\x89PNG\r\n\x1a\n":
-        print(
-            f"error: {source} is not a PNG file "
-            f"(unexpected header {magic!r}); refusing to copy",
-            file=sys.stderr,
-        )
+    configured = os.environ.get("MAKEFUN_OUTPUT_DIR", "").strip()
+    output_dir = Path(configured or FALLBACK_OUTPUT)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    target = output_dir / PICTURE_NAME
+
+    payload = source.read_bytes()
+    target.write_bytes(payload)
+    print(f"wrote {len(payload)} bytes to {target}")
+
+    source_digest = sha256_hex(source)
+    if source_digest != sha256_hex(target):
+        print("SHA-256 mismatch: copy differs from source", file=sys.stderr)
         return 1
-
-    out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    out_dir.mkdir(parents=True, exist_ok=True)
-    destination = out_dir / SOURCE_NAME
-
-    shutil.copyfile(source, destination)
-    written = destination.stat().st_size
-    print(f"wrote {written} bytes to {destination}")
-
-    source_hash = sha256_of(source)
-    copy_hash = sha256_of(destination)
-    print(f"source sha256:      {source_hash}")
-    print(f"output sha256:      {copy_hash}")
-
-    if source_hash != copy_hash:
-        print(
-            "error: SHA-256 mismatch — output is not identical to entry.png",
-            file=sys.stderr,
-        )
-        return 1
-
-    print("verified: output is byte-identical to entry.png")
+    print(f"SHA-256 verified, copy is byte-identical ({source_digest})")
     return 0
 
 
